@@ -83,6 +83,7 @@ const nextConfig: NextConfig = {
       },
     ];
   },
+  transpilePackages: ['happy-dom'],
   webpack: (config) => {
     // One copy of the document library, whichever way a package imports it: two copies make its own `instanceof`
     // checks fail (it warns when it happens), which breaks writing a change into a live document.
