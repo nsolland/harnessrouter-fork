@@ -2,7 +2,7 @@
 // agent writes; a Y.Doc is what people edit together. The body is the fragment the editor binds to, under the same
 // schema the editor uses, so what this builds is what the editor reads. The title is plain text beside it.
 import { getSchema } from '@tiptap/core';
-import { generateHTML, generateJSON } from '@tiptap/html';
+import { generateHTML, generateJSON } from '@tiptap/html/server';
 import { Node as PmNode } from '@tiptap/pm/model';
 import StarterKit from '@tiptap/starter-kit';
 import { marked } from 'marked';

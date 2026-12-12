@@ -44,6 +44,7 @@
     "cytoscape-edgehandles": "^4.0.1",
     "d3-force": "^3.0.0",
     "fflate": "^0.8.3",
+    "happy-dom": "21.0.4",
     "highlight.js": "^11.11.1",
     "iconify-icon": "^3.0.2",
     "lucide-react": "^0.544.0",
