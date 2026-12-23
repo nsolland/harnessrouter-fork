@@ -220,3 +220,83 @@ def test_nothing_off_writes_nothing_and_clears_an_earlier_list():
 def test_disabled_tools_never_reach_the_command_line():
     cmd, _, _ = _argv(tools_disabled=["run_commands"])
     assert "run_commands" not in " ".join(cmd) and "--auto-approve" in cmd
+
+
+def _submission_events(verified, *, parent=None, include_end=True, include_verified=True):
+    """Captured Cline 3.0.76 root submission protocol. The fixture is not proof of external effects."""
+    payload = {"summary": "DOT_LOCAL_STUB_REPLY"}
+    if include_verified:
+        payload["verified"] = verified
+    start = {"type": "agent_event", "event": {
+        "type": "content_start", "contentType": "tool", "toolName": "submit_and_exit",
+        "toolCallId": "call_completion", "input": payload, "parentAgentId": parent}}
+    end = {"type": "agent_event", "event": {
+        "type": "content_end", "contentType": "tool", "toolName": "submit_and_exit",
+        "toolCallId": "call_completion",
+        "output": f"Submission recorded ({'verified' if verified else 'unverified'}): DOT_LOCAL_STUB_REPLY",
+        "parentAgentId": parent}}
+    return [start, end] if include_end else [start]
+
+
+def _completed_submission(state):
+    return _cline_to_claude({"type": "run_result", "finishReason": "completed",
+                             "text": "Submission recorded: DOT_LOCAL_STUB_REPLY",
+                             "usage": {"inputTokens": 10, "outputTokens": 2}}, state)[-1]
+
+
+def test_explicit_unverified_root_submission_is_not_a_success():
+    # Real 3.0.76 emitted finishReason completed and exited 0 even with verified=false.
+    state = {}
+    for event in _submission_events(False):
+        _cline_to_claude(event, state)
+    result = _completed_submission(state)
+    assert result["is_error"] is True and result["subtype"] == "error"
+    assert "unverified" in result["result"].lower()
+    assert result["usage"]["input_tokens"] == 10
+    assert _cline_eof(state, 0) == []
+
+
+def test_root_submission_missing_boolean_cannot_be_success():
+    state = {}
+    for event in _submission_events(None, include_verified=False):
+        _cline_to_claude(event, state)
+    assert _completed_submission(state)["is_error"] is True
+
+
+def test_root_submission_without_tool_response_cannot_be_success():
+    state = {}
+    for event in _submission_events(True, include_end=False):
+        _cline_to_claude(event, state)
+    assert _completed_submission(state)["is_error"] is True
+
+
+def test_observed_verified_root_submission_preserves_normal_turn_success():
+    state = {}
+    for event in _submission_events(True):
+        _cline_to_claude(event, state)
+    result = _completed_submission(state)
+    assert result["is_error"] is False and result["subtype"] == "success"
+    # A successful turn is not a claim that the effect was independently verified.
+
+
+def test_teammate_unverified_submission_does_not_override_root_turn():
+    state = {}
+    for event in _submission_events(False, parent="root-agent"):
+        _cline_to_claude(event, state)
+    assert _completed_submission(state)["is_error"] is False
+
+
+def test_cline_exit_zero_without_terminal_event_is_not_success():
+    state = {"final": "partial answer"}
+    result = _cline_eof(state, 0)[0]
+    assert result["is_error"] is True
+    assert "without reporting a result" in result["result"]
+
+
+def test_root_submission_end_must_not_report_unverified():
+    state = {}
+    start, end = _submission_events(True)
+    end["event"]["output"] = "Submission recorded (unverified): contradiction"
+    _cline_to_claude(start, state)
+    _cline_to_claude(end, state)
+    assert _completed_submission(state)["is_error"] is True

@@ -10692,9 +10692,7 @@ def _cline_eof(state: dict, rc: int) -> list[dict]:
         return []
     usage = state.get("_cl_usage") or {}
     err = state.get("_cl_error", "")
-    if rc == 0 and not err:
-        return [{"type": "result", "subtype": "success", "is_error": False,
-                 "result": state.get("final", ""), "usage": usage}]
+    # A zero exit code is process termination, not the documented terminal run_result.
     return [{"type": "result", "subtype": "error", "is_error": True,
              "result": err or f"cline exited {rc} without reporting a result", "usage": usage}]
 
@@ -10740,12 +10738,30 @@ def _cline_to_claude(obj: dict, state: dict) -> list[dict]:
                       "message": {"content": [{"type": "thinking", "thinking": txt}]}}]
                     if txt else [])
         if et == "content_start" and ct == "tool":
+            # Cline 3.0.76 terminates with finishReason=completed even when its
+            # explicit submission says verified=false (observed against a local stub).
+            # Track only the root submission; teammates cannot decide the root outcome.
+            if e.get("toolName") == "submit_and_exit" and e.get("parentAgentId") is None:
+                payload = e.get("input")
+                state["_cl_submission"] = {
+                    "id": e.get("toolCallId"),
+                    "verified": isinstance(payload, dict) and payload.get("verified") is True,
+                    "observed": False,
+                }
             return [{"type": "assistant", "message": {"content": [
                 {"type": "tool_use", "id": e.get("toolCallId") or "tool",
                  "name": e.get("toolName") or "tool", "input": e.get("input") or {}}]}}]
         if et == "content_end" and ct == "tool":
             out = e.get("output")
             body = out if isinstance(out, str) else json.dumps(out or [])
+            submission = state.get("_cl_submission")
+            if (submission is not None and submission["id"] and
+                    submission["id"] == e.get("toolCallId") and
+                    e.get("toolName") == "submit_and_exit" and e.get("parentAgentId") is None):
+                # The actual CLI acknowledgement is required, not just a proposed tool call.
+                submission["observed"] = (isinstance(out, str) and
+                    out.startswith("Submission recorded (verified):") and
+                    not e.get("isError") and not e.get("is_error"))
             return [{"type": "user", "message": {"content": [
                 {"type": "tool_result", "tool_use_id": e.get("toolCallId") or "tool",
                  "content": body}]}}]
@@ -10778,11 +10794,16 @@ def _cline_to_claude(obj: dict, state: dict) -> list[dict]:
         reason = str(obj.get("finishReason") or "")
         ok = reason == "completed"
         txt = obj.get("text") or state.get("final", "")
+        submission = state.get("_cl_submission")
+        submission_error = ""
+        if submission is not None and not (submission["verified"] and submission["observed"]):
+            ok = False
+            submission_error = "cline root submission unverified or missing its verified acknowledgement"
         if ok:
             state["final"] = txt
         return [{"type": "result", "subtype": "success" if ok else "error",
                  "is_error": not ok,
-                 "result": txt if ok else (state.get("_cl_error") or txt or f"cline ended: {reason}"),
+                 "result": txt if ok else (state.get("_cl_error") or submission_error or txt or f"cline ended: {reason}"),
                  "usage": usage}]
     if t == "error":
         state["_cl_error"] = str(obj.get("message") or "cline error")
