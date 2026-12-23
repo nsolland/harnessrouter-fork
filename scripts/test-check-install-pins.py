@@ -164,6 +164,16 @@ assert any("nothing in ROOT_RUN_PINS" in r for r in cip.root_run_pins()), "a roo
 cip.ROOT_RUNS, cip.ROOT_RUN_PINS = [], []
 assert not cip.root_run_pins()
 
+# A dependency update is not effective if the default takes npm_unlocked.
+assert not cip.npm_default_lock_pins(), cip.npm_default_lock_pins()
+with open(os.path.join(cip.ROOT, "docker/entrypoint.sh"), encoding="utf-8") as f:
+    actual_entrypoint = f.read()
+import re
+for env in ("HR_PI_VERSION", "HR_PI_MCP_ADAPTER_VERSION"):
+    changed = re.sub(r"\$\{" + env + r":-.*?\}", "${" + env + ":-0.0.0}", actual_entrypoint, count=1)
+    assert changed != actual_entrypoint
+    assert cip.npm_default_lock_pins(changed), f"stale {env} escaped the lock check"
+
 print(f"install-pin check: {len(BAD)} unpinned forms caught, {len(GOOD)} pinned forms passed; "
       f"{len(ROOT_BAD)} root runs caught, {len(ROOT_GOOD)} uses passed; {len(TAMPERED)} changed locks caught; "
       "ROOT_RUNS and ROOT_RUN_PINS are empty")
