@@ -1805,7 +1805,9 @@ if "load_sessions" not in src:
 # completions and a Responses connection wrote a file and recalled it. --ignore-scripts is pi's own
 # documented install form.
 QWEN_PIN="${HR_QWEN_VERSION:-0.26.3}"; QWEN_PIN="${QWEN_PIN#v}"
-PI_PIN="${HR_PI_VERSION:-1.5.0}"; PI_PIN="${PI_PIN#v}"
+# The default selects the committed npm lock; 1.11.0 has local CLI smoke evidence.
+# The historical real-turn matrix for 1.5.0 above does not qualify this update.
+PI_PIN="${HR_PI_VERSION:-1.11.0}"; PI_PIN="${PI_PIN#v}"
 # Pinned: 0.58.0 is the release runner/server.py's gemini code was verified against — the real
 # stream-json field names (tool_name/tool_id/parameters), --approval-mode/--skip-trust being
 # load-bearing, and --resume latest's semantics all came from reading THIS version's own source.

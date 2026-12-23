@@ -26,6 +26,7 @@ that no longer matches anything fails too, so the lists can only shrink.
 
   python3 scripts/check-install-pins.py [file ...]
 """
+import json
 import os
 import re
 import sys
@@ -254,6 +255,30 @@ def root_run_pins() -> list[str]:
     return out
 
 
+def npm_default_lock_pins(entrypoint: Optional[str] = None) -> list[str]:
+    """Pi and its adapter defaults must actually choose their committed locks."""
+    if entrypoint is None:
+        with open(os.path.join(ROOT, "docker/entrypoint.sh"), encoding="utf-8") as f:
+            entrypoint = f.read()
+    errors = []
+    for base, env, pkg in (
+        ("pi", "HR_PI_VERSION", "@earendil-works/pi-coding-agent"),
+        ("pi-mcp-adapter", "HR_PI_MCP_ADAPTER_VERSION", "pi-mcp-adapter"),
+    ):
+        directory = os.path.join(ROOT, "docker", "locks", "npm", base)
+        with open(os.path.join(directory, "package.json"), encoding="utf-8") as f:
+            expected = json.load(f)["dependencies"][pkg]
+        with open(os.path.join(directory, "package-lock.json"), encoding="utf-8") as f:
+            packages = json.load(f)["packages"]
+        match = re.search(r"\$\{" + env + r":-(.*?)\}", entrypoint)
+        actual = match.group(1) if match else None
+        if actual != expected:
+            errors.append(f"{base}: runtime default {actual!r} does not select locked {expected}; update together")
+        if packages[""]["dependencies"].get(pkg) != expected or packages.get("node_modules/" + pkg, {}).get("version") != expected:
+            errors.append(f"{base}: manifest and lock disagree for {pkg}")
+    return errors
+
+
 def run(files: list[str]) -> int:
     found, root_found = [], []
     for rel in files:
@@ -278,7 +303,7 @@ def run(files: list[str]) -> int:
         print(f"{path}:{n}: {why}\n    {line.strip()[:200]}")
     for label, a in stale:
         print(f"{label} entry matches nothing any more, remove it: {a[0]}: {a[1]!r}")
-    pins = root_run_pins()
+    pins = root_run_pins() + npm_default_lock_pins()
     for line in pins:
         print(line)
     if bad or stale or pins:
